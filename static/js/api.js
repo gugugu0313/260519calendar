@@ -1,0 +1,86 @@
+/** 获取指定日期的所有事件 */
+export async function getDay(date) {
+  const r = await fetch(`/api/events?date=${date}`);
+  return r.json();
+}
+
+/** 获取 [from, to] 日期范围内的所有事件（含两端） */
+export async function getRange(from, to) {
+  const r = await fetch(`/api/events?from=${from}&to=${to}`);
+  return r.json();
+}
+
+/** 整天替换 */
+export async function putDay(date, events) {
+  await fetch(`/api/events/${date}`, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(events),
+  });
+}
+
+/** 获取当日笔记（summary） */
+export async function getNote(date) {
+  const r = await fetch(`/api/notes/${date}`);
+  return r.json();
+}
+
+/** 保存当日笔记 */
+export async function putNote(date, data) {
+  await fetch(`/api/notes/${date}`, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(data),
+  });
+}
+
+/** 获取周/月目标 */
+export async function getGoals(type, refDate) {
+  const r = await fetch(`/api/goals?type=${type}&ref_date=${refDate}`);
+  return r.json();
+}
+
+/** 替换周/月目标 */
+export async function putGoals(type, refDate, goals) {
+  await fetch(`/api/goals/${type}/${refDate}`, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(goals),
+  });
+}
+
+/** 获取单日清单 */
+export async function getChecklist(date) {
+  const r = await fetch(`/api/checklist?date=${date}`);
+  return r.json();
+}
+
+/** 获取日期范围清单（月视图用） */
+export async function getChecklistRange(from, to) {
+  const r = await fetch(`/api/checklist?from=${from}&to=${to}`);
+  return r.json();
+}
+
+/** 替换单日清单 */
+export async function putChecklist(date, items) {
+  await fetch(`/api/checklist/${date}`, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(items),
+  });
+}
+
+/** 获取应用设置 */
+export async function getSettings() {
+  const r = await fetch('/api/settings');
+  return r.json();
+}
+
+/** 保存应用设置 */
+export async function putSettings(data) {
+  await fetch('/api/settings', {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(data),
+  });
+}

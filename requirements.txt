@@ -1,0 +1,8 @@
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+
+# 桌面窗口（调用系统 WebView2，运行 app_window.py 需要）
+pywebview>=6.2.1
+
+# 打包 exe 用（仅构建时需要，运行不需要）
+pyinstaller>=6.20.0
