@@ -6,6 +6,7 @@ import { initModal, openAddWithTime } from './modal.js';
 import { setRenderCallback } from './drag.js';
 import { setNotesRefreshCallback } from './notes.js';
 import { initSettings, setSettingsRefresh } from './settings.js';
+import { initReminder } from './reminder.js';
 
 // ── 主渲染函数 ────────────────────────────────────────────────────────────────
 
@@ -81,6 +82,7 @@ setGotoCallback(() => render().then(scrollToNow));
 setNotesRefreshCallback(render);
 setSettingsRefresh(() => render().then(scrollToNow));
 initSettings();
+initReminder(render);
 
 // ── 按钮绑定 ──────────────────────────────────────────────────────────────────
 

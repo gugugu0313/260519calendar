@@ -15,6 +15,40 @@ from main import app
 HOST = "127.0.0.1"
 
 
+class Api:
+    """暴露给前端 (window.pywebview.api)：提醒弹出时把窗口抢到最前。"""
+
+    def __init__(self):
+        self.window = None
+
+    def reminder_focus(self):
+        """还原(取消最小化) + 显示 + 置顶，确保提醒不被遮挡/错过。"""
+        w = self.window
+        if w is None:
+            return False
+        for action in (
+            lambda: w.restore(),
+            lambda: w.show(),
+            lambda: setattr(w, "on_top", True),
+        ):
+            try:
+                action()
+            except Exception:
+                pass
+        return True
+
+    def reminder_release(self):
+        """提醒关闭后解除置顶，恢复正常窗口层级。"""
+        w = self.window
+        if w is None:
+            return False
+        try:
+            w.on_top = False
+        except Exception:
+            pass
+        return True
+
+
 def _free_port() -> int:
     """选一个空闲端口，避免与已开的浏览器实例冲突。"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -47,12 +81,15 @@ def main():
     if not _wait_until_up(port):
         raise RuntimeError("服务启动超时，无法打开窗口")
 
-    webview.create_window(
+    api = Api()
+    window = webview.create_window(
         "Calendar",
         f"http://{HOST}:{port}",
         width=1280,
         height=820,
+        js_api=api,
     )
+    api.window = window
     webview.start()  # 窗口关闭后返回，daemon 线程随进程退出
 
 

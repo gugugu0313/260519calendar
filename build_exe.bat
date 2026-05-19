@@ -1,20 +1,24 @@
 @echo off
-chcp 65001 >nul
+rem ===========================================================================
+rem  Build Calendar.exe (single file; uses system WebView2, no bundled browser)
+rem  KEEP THIS FILE ASCII-ONLY. cmd reads .bat with the OEM codepage (GBK on
+rem  zh-CN Windows); any non-ASCII byte gets mangled and breaks command parsing.
+rem ===========================================================================
 cd /d "%~dp0"
-echo === 构建 Calendar.exe（单文件，调用系统 WebView2，不打包浏览器）===
+echo === Building Calendar.exe ===
 
-set ENV=C:\Users\yangj\miniconda3\envs\py310
-set PY="%ENV%\python.exe"
+set "ENV=C:\Users\yangj\miniconda3\envs\py310"
+set "PY=%ENV%\python.exe"
 
-rem 关键：把 conda 的 Library\bin 加入 PATH，PyInstaller 才能解析
-rem _ctypes(ffi)/_ssl(libcrypto,libssl)/_sqlite3(sqlite3) 等依赖 DLL
-set PATH=%ENV%\Library\bin;%ENV%\DLLs;%PATH%
+rem Put conda Library\bin on PATH so PyInstaller can resolve dependent DLLs
+rem (_ctypes->ffi, _ssl->libcrypto/libssl, _sqlite3->sqlite3, ...)
+set "PATH=%ENV%\Library\bin;%ENV%\DLLs;%PATH%"
 
-echo [1/2] 安装依赖 pywebview / pyinstaller ...
-%PY% -m pip install --quiet pywebview pyinstaller
+echo [1/2] Installing build deps (pywebview / pyinstaller) ...
+"%PY%" -m pip install --quiet pywebview pyinstaller
 
-echo [2/2] PyInstaller 打包 ...
-%PY% -m PyInstaller --noconfirm --onefile --noconsole --name Calendar ^
+echo [2/2] Running PyInstaller ...
+"%PY%" -m PyInstaller --noconfirm --onefile --noconsole --name Calendar ^
   --add-data "static;static" ^
   --add-binary "%ENV%\Library\bin\ffi.dll;." ^
   --add-binary "%ENV%\Library\bin\ffi-8.dll;." ^
@@ -25,5 +29,6 @@ echo [2/2] PyInstaller 打包 ...
   app_window.py
 
 echo.
-echo 完成。产物：dist\Calendar.exe（双击运行；数据文件 calendar.db 在 exe 同目录持久保存）
+echo Done. Output: dist\Calendar.exe (double-click to run; calendar.db is
+echo created next to the exe and persists there).
 pause
