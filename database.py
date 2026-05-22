@@ -1,5 +1,7 @@
+import calendar
 import sqlite3
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 # 冻结(PyInstaller)时，DB 放在 exe 同目录以持久保存数据；否则源码目录
@@ -33,11 +35,16 @@ def init_db():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_events_date ON events(date)"
         )
-        # 安全迁移：旧库加 completed 列
-        try:
-            conn.execute("ALTER TABLE events ADD COLUMN completed INTEGER DEFAULT 0")
-        except Exception:
-            pass
+        # 安全迁移：旧库补列
+        for ddl in (
+            "ALTER TABLE events ADD COLUMN completed INTEGER DEFAULT 0",
+            "ALTER TABLE events ADD COLUMN rrule TEXT DEFAULT ''",      # ''|weekly|monthly
+            "ALTER TABLE events ADD COLUMN series_id TEXT DEFAULT ''",  # 同一周期系列共用
+        ):
+            try:
+                conn.execute(ddl)
+            except Exception:
+                pass
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS day_notes (
@@ -102,6 +109,8 @@ def _row_to_event(row: sqlite3.Row) -> dict:
         "as":        row["actual_start"],
         "ae":        row["actual_end"] or "",
         "completed": bool(row["completed"]),
+        "repeat":    (row["rrule"] if "rrule" in row.keys() else "") or "",
+        "series_id": (row["series_id"] if "series_id" in row.keys() else "") or "",
     }
 
 
@@ -129,8 +138,9 @@ def replace_day(date: str, events: list[dict]):
         for ev in events:
             conn.execute(
                 """INSERT INTO events
-                   (id, date, title, planned_start, planned_end, actual_start, actual_end, completed)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (id, date, title, planned_start, planned_end, actual_start,
+                    actual_end, completed, rrule, series_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     ev["id"],
                     date,
@@ -140,8 +150,62 @@ def replace_day(date: str, events: list[dict]):
                     ev["as"],
                     ev.get("ae") or None,
                     1 if ev.get("completed") else 0,
+                    ev.get("repeat") or "",
+                    ev.get("series_id") or "",
                 ),
             )
+        conn.commit()
+
+
+def _days_in_month(y: int, m: int) -> int:
+    return calendar.monthrange(y, m)[1]
+
+
+def create_series(series_id: str, title: str, ps: str, pe: str,
+                   rrule: str, from_date: str) -> dict:
+    """从 from_date 之后到一年内，按 rrule 预生成独立事件行（共用 series_id）。
+
+    from_date 当天那条由前端 saveDay 单独存，这里只生成之后的实例，避免重复。
+    """
+    y, m, d = map(int, from_date.split("-"))
+    base = date(y, m, d)
+    horizon = base + timedelta(days=365)
+    dates: list[date] = []
+    if rrule == "weekly":
+        cur = base + timedelta(days=7)
+        while cur <= horizon:
+            dates.append(cur)
+            cur += timedelta(days=7)
+    elif rrule == "monthly":
+        ny, nm = base.year, base.month
+        for _ in range(12):
+            nm += 1
+            if nm > 12:
+                nm, ny = 1, ny + 1
+            cur = date(ny, nm, min(base.day, _days_in_month(ny, nm)))
+            if cur > horizon:
+                break
+            dates.append(cur)
+    else:
+        return {"count": 0}
+
+    with get_conn() as conn:
+        for i, dt in enumerate(dates):
+            conn.execute(
+                """INSERT OR REPLACE INTO events
+                   (id, date, title, planned_start, planned_end, actual_start,
+                    actual_end, completed, rrule, series_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                (f"{series_id}_{i}", dt.isoformat(), title, ps, pe, ps, pe,
+                 rrule, series_id),
+            )
+        conn.commit()
+    return {"count": len(dates)}
+
+
+def delete_series(series_id: str):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM events WHERE series_id=?", (series_id,))
         conn.commit()
 
 

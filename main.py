@@ -46,6 +46,22 @@ async def put_day_events(date: str, request: Request):
     return {"ok": True}
 
 
+# ── Recurring series（周/月周期性计划）─────────────────────────────────────────
+
+@app.post("/api/series")
+async def post_series(request: Request):
+    b = await request.json()
+    return db.create_series(
+        b["series_id"], b["title"], b["ps"], b["pe"], b["repeat"], b["from"]
+    )
+
+
+@app.delete("/api/series/{series_id}")
+async def delete_series(series_id: str):
+    db.delete_series(series_id)
+    return {"ok": True}
+
+
 # ── Day notes ─────────────────────────────────────────────────────────────────
 
 @app.get("/api/notes/{date}")

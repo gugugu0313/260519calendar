@@ -452,21 +452,38 @@ main {
   border: 1px solid rgba(0,0,0,0.12);
   cursor: grab;
   user-select: none;
+  display: flex;
+  flex-direction: column;     /* 标题占余下空间、时间固定在最下面 */
 }
 .ev-block:active { cursor: grabbing; }
 
 .ev-block strong {
-  display: block;
   font-size: var(--task-font, 14px);
-  margin-top: 10px;
+  margin-top: 8px;
   cursor: text;
   outline: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;        /* 任务名多行自适应换行 */
+  word-break: break-word;
+  overflow: hidden;           /* 放不下的行直接裁掉，绝不压住时间 */
+  flex: 1 1 auto;
+  min-height: 0;              /* 允许在 flex 中收缩 */
 }
-/* 时间与状态按钮同排：给时间留出右侧按钮空间 */
-.ev-block .ev-time { opacity: 0.7; font-size: 0.72rem; padding-right: 16px; }
+/* 时间固定在最下面，不被标题挤走；右侧给状态按钮留空间 */
+.ev-block .ev-time {
+  opacity: 0.7;
+  font-size: 0.72rem;
+  padding-right: 16px;
+  flex: 0 0 auto;
+}
+/* 周期实例：右上角 ↻ 标记 */
+.ev-block.ev-repeat::after {
+  content: '↻';
+  position: absolute;
+  top: 1px; right: 4px;
+  font-size: 0.62rem;
+  opacity: 0.5;
+  pointer-events: none;
+}
 
 /* 完成状态按钮（右下角，与时间同排，13×13px，不遮挡任务名） */
 .ev-status-btn {
@@ -594,6 +611,19 @@ main {
   border-color: #1a73e8;
   box-shadow: 0 0 0 2px #e8f0fe;
 }
+.modal-box select {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1.5px solid #ddd;
+  border-radius: 7px;
+  font-size: 0.9rem;
+  outline: none;
+  font-family: inherit;
+  background: white;
+  color: #333;
+}
+.modal-box select:focus { border-color: #1a73e8; }
+.modal-box select:disabled { background: #f5f5f5; color: #999; cursor: not-allowed; }
 .modal-box label { font-size: 0.78rem; color: #888; margin-bottom: 2px; display: block; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .btn-delete { color: #c62828; border-color: #fbb; font-size: 0.8rem; margin-right: auto; }
@@ -810,11 +840,20 @@ main {
   display: flex;
   gap: 10px;
   justify-content: center;
+  flex-wrap: wrap;
 }
 .remind-actions button { padding: 9px 16px; font-size: 0.88rem; border-radius: 8px; }
 .remind-snooze { color: #555; }
 .remind-snooze:hover { background: #f0f0f0; }
 .remind-snooze:disabled { opacity: 0.5; cursor: default; }
 .remind-ok { min-width: 140px; }
+.remind-done {
+  background: #43a047;
+  color: #fff;
+  border-color: #43a047;
+  min-width: 96px;
+}
+.remind-done:hover { background: #388e3c; }
+.remind-done:disabled { opacity: 0.5; cursor: default; }
 
 .hidden { display: none !important; }

@@ -27,8 +27,14 @@
 <div class="modal-overlay hidden" id="modal">
   <div class="modal-box">
     <input type="text" id="fTitle" placeholder="输入计划名称，回车保存" autocomplete="off">
+    <select id="fRepeat" class="modal-select">
+      <option value="">不重复</option>
+      <option value="weekly">每周重复</option>
+      <option value="monthly">每月重复</option>
+    </select>
     <div class="modal-actions">
       <button class="btn-delete hidden" id="btnDelete">删除</button>
+      <button class="btn-delete hidden" id="btnDeleteSeries">删除整个系列</button>
       <button id="btnCancel">取消</button>
     </div>
   </div>

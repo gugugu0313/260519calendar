@@ -19,6 +19,20 @@ export async function putDay(date, events) {
   });
 }
 
+/** 创建周期系列（from 当天那条由 putDay 单独存，这里生成之后的实例） */
+export async function createSeries(payload) {
+  await fetch('/api/series', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(payload),
+  });
+}
+
+/** 删除整个周期系列 */
+export async function deleteSeries(seriesId) {
+  await fetch(`/api/series/${seriesId}`, { method: 'DELETE' });
+}
+
 /** 获取当日笔记（summary） */
 export async function getNote(date) {
   const r = await fetch(`/api/notes/${date}`);

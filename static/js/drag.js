@@ -44,6 +44,7 @@ export function mkBlock(cls, topPx, hPx, title, timeStr, id, topField, botField,
   const statusBtn = document.createElement('button');
   statusBtn.className = 'ev-status-btn';
   const ev0 = (S.data[key] || []).find(e => e.id === id);
+  if (ev0?.series_id) el.classList.add('ev-repeat');   // 周期实例：右上角 ↻
   if (ev0?.completed) {
     statusBtn.classList.add('checked');
     statusBtn.textContent = '✓';
@@ -168,6 +169,7 @@ export function initDragCreate(colEl, key) {
     if (e.target.closest('.ev-block') || e.target.classList.contains('rh')) return;
     e.preventDefault();
 
+    const off      = viewStartMin();        // 视图起始偏移：tooltip 要显示绝对时间
     const startMin = snap(getY(e, colEl));
     let endMin   = startMin + 60;
     let hasMoved = false;
@@ -192,7 +194,7 @@ export function initDragCreate(colEl, key) {
       const h   = Math.max(Math.abs(eM - sM), 5);
       sel.style.top    = `${top}px`;
       sel.style.height = `${h}px`;
-      tip.textContent  = `${toTime(Math.min(sM, eM))} – ${toTime(Math.max(sM, eM))}`;
+      tip.textContent  = `${toTime(Math.min(sM, eM) + off)} – ${toTime(Math.max(sM, eM) + off)}`;
     }
     updateSel(startMin, endMin);
 
@@ -206,7 +208,6 @@ export function initDragCreate(colEl, key) {
       document.removeEventListener('mouseup', onUp);
       sel.remove();
 
-      const off = viewStartMin();
       let s  = Math.min(startMin, endMin);
       let en = Math.max(startMin, endMin);
       if (!hasMoved || en - s < 15) en = s + 60;
