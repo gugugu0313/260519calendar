@@ -140,7 +140,7 @@ function _alignToGrid() {
     document.querySelectorAll('.week-head-row, .week-sub-row')
       .forEach(el => { el.style.paddingRight = px; });
     const g = document.getElementById('goalsArea');
-    if (g && g.classList.contains('goals-timeline')) g.style.paddingRight = px;
+    if (g && (g.classList.contains('goals-stack') || g.classList.contains('goals-timeline') || g.classList.contains('month-goals-timeline'))) g.style.paddingRight = px;
   }));
 }
 

@@ -63,6 +63,7 @@ main {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  pointer-events: auto;
 }
 
 /* ── Column header row (shared) ── */
@@ -216,6 +217,38 @@ main {
 }
 
 /* ──────────────────────── Month View ───────────────────────── */
+.month-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.month-goals-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 2px solid #e8e8e8;
+  background: #fafafa;
+}
+.month-goals-head {
+  min-height: 35px;
+  padding: 7px 8px;
+  border-bottom: 2px solid #e8e8e8;
+  color: #777;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.month-goals-pane #goalsArea {
+  flex: 1;
+  min-height: 0;
+}
+.month-calendar-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
 .month-head-row {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -281,8 +314,6 @@ main {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.month-ev-more { font-size: 0.65rem; color: #999; padding-left: 2px; }
-
 /* ──────────────── Weekly Goals Timeline (跨天时间条) ──────────────── */
 .goals-timeline {
   display: grid;
@@ -474,6 +505,18 @@ main {
   font-size: 0.72rem;
   padding-right: 16px;
   flex: 0 0 auto;
+}
+.ev-block.ev-compact {
+  padding-bottom: 2px;
+}
+.ev-block.ev-compact strong {
+  margin-top: 5px;
+}
+.ev-block.ev-compact .ev-time {
+  display: none;
+}
+.ev-block.ev-compact .ev-status-btn {
+  bottom: 4px;
 }
 /* 周期实例：右上角 ↻ 标记 */
 .ev-block.ev-repeat::after {
@@ -778,7 +821,7 @@ main {
   box-shadow: 0 4px 20px rgba(0,0,0,0.14);
   padding: 14px 16px;
   z-index: 100;
-  min-width: 240px;
+  width: min(360px, calc(100vw - 28px));
 }
 .settings-panel.hidden { display: none !important; }
 .settings-panel h3 {
@@ -803,6 +846,30 @@ main {
 }
 .font-size-btn:hover { border-color: #1a73e8; color: #1a73e8; }
 .font-size-btn.active { background: #e8f0fe; border-color: #1a73e8; color: #1a73e8; font-weight: 600; }
+.settings-group + .settings-group { margin-top: 14px; }
+.settings-path-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 0.78rem;
+  color: #444;
+  outline: none;
+}
+.settings-path-input:focus { border-color: #1a73e8; }
+.settings-storage-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.settings-storage-status {
+  margin-top: 6px;
+  font-size: 0.68rem;
+  color: #888;
+  word-break: break-all;
+  line-height: 1.35;
+}
 
 /* ──────────────────────── Reminder Popup ─────────────────────── */
 .remind-overlay {
@@ -857,3 +924,264 @@ main {
 .remind-done:disabled { opacity: 0.5; cursor: default; }
 
 .hidden { display: none !important; }
+
+
+.modal-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 2px 0 4px;
+}
+.modal-weekdays label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  color: #555;
+  font-size: 0.76rem;
+}
+.modal-weekdays input { margin: 0; }
+.modal-subtasks {
+  display: none;
+}
+.modal-subtasks-title {
+  font-size: 0.78rem;
+  color: #888;
+  margin-bottom: 6px;
+}
+.modal-subtasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  max-height: 130px;
+  overflow-y: auto;
+}
+.modal-subtask-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  font-size: 0.82rem;
+}
+.modal-subtask-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modal-subtask-row.done span {
+  color: #2e7d32;
+  text-decoration: line-through;
+}
+.modal-subtask-check,
+.modal-subtask-del {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  line-height: 1;
+}
+.modal-subtask-check {
+  color: #2e7d32;
+  border-color: #a5d6a7;
+}
+.modal-subtask-del {
+  color: #c62828;
+  border-color: #f3c0c0;
+}
+.modal-subtask-empty {
+  color: #aaa;
+  font-size: 0.76rem;
+  padding: 2px 0;
+}
+
+.remind-summary-input {
+  width: 100%;
+  min-height: 120px;
+  padding: 9px 10px;
+  border: 1.5px solid #ddd;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  resize: vertical;
+  outline: none;
+}
+.remind-summary-input:focus { border-color: #1a73e8; }
+
+
+.ev-subtask-list {
+  position: absolute;
+  left: 5px;
+  right: 18px;
+  top: 0;
+  bottom: 20px;
+  pointer-events: none;
+}
+.ev-subtask-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 18px;
+  padding: 0 4px;
+  border: 1px solid #222;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.66rem;
+  text-align: left;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.ev-subtask-item:hover { background: rgba(255,255,255,0.5); }
+.ev-subtask-item:active { cursor: grabbing; }
+.ev-subtask-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 5px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+.ev-subtask-resize.top { top: 0; }
+.ev-subtask-resize.bottom { bottom: 0; }
+.ev-subtask-resize:hover { background: rgba(0,0,0,0.12); }
+.ev-subtask-item.done {
+  color: #2e7d32;
+  border-color: #2e7d32;
+}
+.ev-subtask-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex-shrink: 0;
+  font-size: 0.5rem;
+  line-height: 9px;
+  text-align: center;
+}
+.ev-subtask-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-subtask-item.done .ev-subtask-label {
+  text-decoration: line-through;
+}
+.ev-subtask-more {
+  color: inherit;
+  font-size: 0.62rem;
+  padding-left: 4px;
+}
+.ev-block.ev-compact .ev-subtask-list { display: none; }
+
+
+.goals-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid #eee;
+  background: #fafafa;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+}
+.month-week-strip,
+.week-goals-timeline {
+  display: grid;
+  grid-template-columns: 44px repeat(7, minmax(0, 1fr));
+  gap: 3px 0;
+  align-items: stretch;
+  width: 100%;
+  box-sizing: border-box;
+}
+.month-week-strip {
+  min-height: 20px;
+}
+.week-goals-timeline {
+  min-height: 66px;
+}
+.goals-strip-label {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.month-active-bar {
+  height: 20px;
+  line-height: 18px;
+}
+.month-goals-timeline {
+  display: grid;
+  grid-template-columns: 54px repeat(2, minmax(0, 1fr));
+  gap: 0 3px;
+  padding: 0;
+  background: #fafafa;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+.month-week-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 8px;
+  color: #777;
+  font-size: 0.72rem;
+  border-right: 1px solid #e0e0e0;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fafafa;
+  user-select: none;
+}
+.month-goals-add {
+  justify-self: center;
+  align-self: start;
+  margin-top: 8px;
+  z-index: 2;
+}
+.month-goal-bar {
+  height: auto;
+  min-height: 30px;
+  line-height: 20px;
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+.month-goal-bar .gb-handle.left {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: auto;
+  height: 7px;
+  cursor: ns-resize;
+}
+.month-goal-bar .gb-handle.right {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  width: auto;
+  height: 7px;
+  cursor: ns-resize;
+}
+.week-goals-timeline .goals-tl-gutter {
+  grid-column: 1;
+  grid-row: 1 / -1;
+}

@@ -64,16 +64,102 @@ export function initSettings() {
     },
   }))));
 
+  panel.appendChild(_storageSection());
+
   document.body.appendChild(panel);
+  _loadStoragePath(panel).catch(() => {});
 
   btn.addEventListener('click', e => {
     e.stopPropagation();
     panel.classList.toggle('hidden');
     _syncActive(panel);
+    _loadStoragePath(panel).catch(() => {});
   });
   document.addEventListener('click', e => {
     if (!panel.contains(e.target) && e.target !== btn) panel.classList.add('hidden');
   });
+}
+
+function _storageSection() {
+  const wrap = document.createElement('div');
+  wrap.className = 'settings-group storage-group';
+
+  const h3 = document.createElement('h3');
+  h3.textContent = '数据保存位置';
+  wrap.appendChild(h3);
+
+  const input = document.createElement('input');
+  input.id = 'dbPathInput';
+  input.className = 'settings-path-input';
+  input.placeholder = '数据库保存文件夹';
+  wrap.appendChild(input);
+
+  const row = document.createElement('div');
+  row.className = 'settings-storage-row';
+
+  const pick = document.createElement('button');
+  pick.className = 'font-size-btn';
+  pick.textContent = '选择';
+  pick.addEventListener('click', async () => {
+    let dir = '';
+    try {
+      dir = await window.pywebview?.api?.choose_database_dir?.();
+    } catch {}
+    if (!dir) {
+      dir = window.prompt('输入数据库保存文件夹路径', input.value || '') || '';
+    }
+    if (dir.trim()) input.value = dir.trim();
+  });
+
+  const apply = document.createElement('button');
+  apply.className = 'font-size-btn';
+  apply.textContent = '应用';
+  apply.addEventListener('click', async () => {
+    const dir = input.value.trim();
+    if (!dir) return;
+    apply.disabled = true;
+    _setStorageStatus(wrap, '正在切换...');
+    try {
+      const info = await api.putDatabasePath(dir);
+      input.value = info.directory || dir;
+      S.data = {};
+      S.notes = {};
+      S.goals = {};
+      S.checklist = {};
+      _setStorageStatus(wrap, '已切换并复制当前数据');
+      if (_onRefresh) await _onRefresh();
+    } catch (err) {
+      _setStorageStatus(wrap, err?.message || '切换失败');
+    } finally {
+      apply.disabled = false;
+    }
+  });
+
+  row.append(pick, apply);
+  wrap.appendChild(row);
+
+  const status = document.createElement('div');
+  status.className = 'settings-storage-status';
+  wrap.appendChild(status);
+
+  return wrap;
+}
+
+async function _loadStoragePath(panel) {
+  const input = panel.querySelector('#dbPathInput');
+  if (!input) return;
+  try {
+    const info = await api.getDatabasePath();
+    input.value = info.directory || '';
+    _setStorageStatus(input.closest('.storage-group'), info.path || '');
+  } catch {
+    _setStorageStatus(input.closest('.storage-group'), '无法读取当前保存位置');
+  }
+}
+
+function _setStorageStatus(wrap, text) {
+  const el = wrap?.querySelector('.settings-storage-status');
+  if (el) el.textContent = text;
 }
 
 /** 构建一个标题 + 一排按钮的设置组 */

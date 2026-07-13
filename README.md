@@ -20,4 +20,4 @@ uvicorn main:app --reload      # 或双击 start.bat
 ## 说明
 
 - 技术栈：FastAPI + SQLite 后端，原生 ES6 前端，pywebview + PyInstaller 桌面打包。
-- 数据存于 `calendar.db`（自动建表），属个人数据，已 `.gitignore` 排除，请自行备份。
+- 数据存于 `calendar.db`（自动建表），也可在应用「设置」里切换保存文件夹；属个人数据，已 `.gitignore` 排除，请自行备份。

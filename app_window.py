@@ -16,6 +16,7 @@ from main import app
 
 HOST = "127.0.0.1"
 WIN_TITLE = "Calendar"  # 必须与 create_window 的标题一致，Win32 按它找窗口
+WEBVIEW_WINDOW = None
 
 
 def _user32():
@@ -90,6 +91,19 @@ class Api:
         ).start()
         return True
 
+    def choose_database_dir(self):
+        """选择数据库保存文件夹，返回文件夹路径；浏览器模式没有此能力。"""
+        try:
+            win = WEBVIEW_WINDOW or (webview.windows[0] if webview.windows else None)
+            if not win:
+                return ""
+            result = win.create_file_dialog(webview.FOLDER_DIALOG)
+            if not result:
+                return ""
+            return result[0]
+        except Exception:
+            return ""
+
 
 def _free_port() -> int:
     """选一个空闲端口，避免与已开的浏览器实例冲突。"""
@@ -110,6 +124,7 @@ def _wait_until_up(port: int, timeout: float = 15.0):
 
 
 def main():
+    global WEBVIEW_WINDOW
     port = _free_port()
 
     config = uvicorn.Config(app, host=HOST, port=port, log_level="warning")
@@ -123,7 +138,7 @@ def main():
     if not _wait_until_up(port):
         raise RuntimeError("服务启动超时，无法打开窗口")
 
-    webview.create_window(
+    WEBVIEW_WINDOW = webview.create_window(
         "Calendar",
         f"http://{HOST}:{port}",
         width=1280,

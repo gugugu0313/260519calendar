@@ -1,17 +1,83 @@
 import calendar
+import json
+import os
+import shutil
 import sqlite3
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-# 冻结(PyInstaller)时，DB 放在 exe 同目录以持久保存数据；否则源码目录
-if getattr(sys, "frozen", False):
-    DB_PATH = Path(sys.executable).parent / "calendar.db"
-else:
-    DB_PATH = Path(__file__).parent / "calendar.db"
+DB_NAME = "calendar.db"
+
+
+def _default_db_path() -> Path:
+    # 冻结(PyInstaller)时，DB 放在 exe 同目录以持久保存数据；否则源码目录
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent / DB_NAME
+    return Path(__file__).parent / DB_NAME
+
+
+def _config_dir() -> Path:
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA")
+        if base:
+            return Path(base) / "Calendar"
+        return Path.home() / "AppData" / "Roaming" / "Calendar"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "Calendar"
+
+
+def _config_path() -> Path:
+    return _config_dir() / "config.json"
+
+
+def _load_configured_db_path() -> Path | None:
+    try:
+        raw = _config_path().read_text(encoding="utf-8")
+        path = json.loads(raw).get("db_path", "")
+        if path:
+            return Path(path)
+    except Exception:
+        pass
+    return None
+
+
+def _write_configured_db_path(path: Path):
+    cfg = _config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(
+        json.dumps({"db_path": str(path.resolve())}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+DB_PATH = (_load_configured_db_path() or _default_db_path()).resolve()
+
+
+def get_db_path() -> Path:
+    return DB_PATH
+
+
+def set_database_dir(directory: str) -> Path:
+    global DB_PATH
+    target_dir = Path(os.path.expandvars(directory)).expanduser()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    if not target_dir.is_dir():
+        raise ValueError("目标路径不是文件夹")
+
+    current = DB_PATH
+    target = (target_dir / DB_NAME).resolve()
+    same_path = current.resolve() == target
+    if not same_path and current.exists():
+        shutil.copy2(current, target)
+
+    _write_configured_db_path(target)
+    DB_PATH = target
+    init_db()
+    return DB_PATH
 
 
 def get_conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
@@ -40,6 +106,8 @@ def init_db():
             "ALTER TABLE events ADD COLUMN completed INTEGER DEFAULT 0",
             "ALTER TABLE events ADD COLUMN rrule TEXT DEFAULT ''",      # ''|weekly|monthly
             "ALTER TABLE events ADD COLUMN series_id TEXT DEFAULT ''",  # 同一周期系列共用
+            "ALTER TABLE events ADD COLUMN repeat_days TEXT DEFAULT ''",
+            "ALTER TABLE events ADD COLUMN subtasks TEXT DEFAULT ''",
         ):
             try:
                 conn.execute(ddl)
@@ -51,6 +119,15 @@ def init_db():
                 date    TEXT PRIMARY KEY,
                 plan    TEXT DEFAULT '',
                 summary TEXT DEFAULT ''
+            )
+        """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS period_summaries (
+                type     TEXT NOT NULL,
+                ref_date TEXT NOT NULL,
+                summary  TEXT DEFAULT '',
+                PRIMARY KEY(type, ref_date)
             )
         """)
 
@@ -75,6 +152,14 @@ def init_db():
                 conn.execute(f"ALTER TABLE period_goals ADD COLUMN {col} INTEGER DEFAULT 0")
             except Exception:
                 pass
+        try:
+            conn.execute("ALTER TABLE period_goals ADD COLUMN row INTEGER DEFAULT 0")
+        except Exception:
+            pass
+        try:
+            conn.execute("ALTER TABLE period_goals ADD COLUMN color TEXT DEFAULT ''")
+        except Exception:
+            pass
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS day_checklist (
@@ -99,6 +184,15 @@ def init_db():
         conn.commit()
 
 
+def _parse_json(value, default):
+    if not value:
+        return default
+    try:
+        return json.loads(value)
+    except Exception:
+        return default
+
+
 def _row_to_event(row: sqlite3.Row) -> dict:
     return {
         "id":        row["id"],
@@ -111,6 +205,8 @@ def _row_to_event(row: sqlite3.Row) -> dict:
         "completed": bool(row["completed"]),
         "repeat":    (row["rrule"] if "rrule" in row.keys() else "") or "",
         "series_id": (row["series_id"] if "series_id" in row.keys() else "") or "",
+        "repeat_days": _parse_json(row["repeat_days"] if "repeat_days" in row.keys() else "", []),
+        "subtasks":    _parse_json(row["subtasks"] if "subtasks" in row.keys() else "", []),
     }
 
 
@@ -139,8 +235,8 @@ def replace_day(date: str, events: list[dict]):
             conn.execute(
                 """INSERT INTO events
                    (id, date, title, planned_start, planned_end, actual_start,
-                    actual_end, completed, rrule, series_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    actual_end, completed, rrule, series_id, repeat_days, subtasks)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     ev["id"],
                     date,
@@ -152,6 +248,8 @@ def replace_day(date: str, events: list[dict]):
                     1 if ev.get("completed") else 0,
                     ev.get("repeat") or "",
                     ev.get("series_id") or "",
+                    json.dumps(ev.get("repeat_days") or [], ensure_ascii=False),
+                    json.dumps(ev.get("subtasks") or [], ensure_ascii=False),
                 ),
             )
         conn.commit()
@@ -162,7 +260,8 @@ def _days_in_month(y: int, m: int) -> int:
 
 
 def create_series(series_id: str, title: str, ps: str, pe: str,
-                   rrule: str, from_date: str) -> dict:
+                   rrule: str, from_date: str, repeat_days=None,
+                   subtasks=None) -> dict:
     """从 from_date 之后到一年内，按 rrule 预生成独立事件行（共用 series_id）。
 
     from_date 当天那条由前端 saveDay 单独存，这里只生成之后的实例，避免重复。
@@ -172,10 +271,14 @@ def create_series(series_id: str, title: str, ps: str, pe: str,
     horizon = base + timedelta(days=365)
     dates: list[date] = []
     if rrule == "weekly":
-        cur = base + timedelta(days=7)
+        days = sorted({int(x) for x in (repeat_days or [base.weekday()]) if 0 <= int(x) <= 6})
+        if not days:
+            days = [base.weekday()]
+        cur = base + timedelta(days=1)
         while cur <= horizon:
-            dates.append(cur)
-            cur += timedelta(days=7)
+            if cur.weekday() in days:
+                dates.append(cur)
+            cur += timedelta(days=1)
     elif rrule == "monthly":
         ny, nm = base.year, base.month
         for _ in range(12):
@@ -194,10 +297,12 @@ def create_series(series_id: str, title: str, ps: str, pe: str,
             conn.execute(
                 """INSERT OR REPLACE INTO events
                    (id, date, title, planned_start, planned_end, actual_start,
-                    actual_end, completed, rrule, series_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                    actual_end, completed, rrule, series_id, repeat_days, subtasks)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
                 (f"{series_id}_{i}", dt.isoformat(), title, ps, pe, ps, pe,
-                 rrule, series_id),
+                 rrule, series_id,
+                 json.dumps(repeat_days or [], ensure_ascii=False),
+                 json.dumps(subtasks or [], ensure_ascii=False)),
             )
         conn.commit()
     return {"count": len(dates)}
@@ -229,6 +334,25 @@ def put_note(date: str, plan: str, summary: str):
         conn.commit()
 
 
+def get_period_summary(type_: str, ref_date: str) -> dict:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT summary FROM period_summaries WHERE type=? AND ref_date=?",
+            (type_, ref_date),
+        ).fetchone()
+    return {"summary": row["summary"]} if row else {"summary": ""}
+
+
+def put_period_summary(type_: str, ref_date: str, summary: str):
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO period_summaries(type,ref_date,summary) VALUES(?,?,?) "
+            "ON CONFLICT(type,ref_date) DO UPDATE SET summary=excluded.summary",
+            (type_, ref_date, summary),
+        )
+        conn.commit()
+
+
 # ── Period goals ──────────────────────────────────────────────────────────────
 
 def get_goals(type_: str, ref_date: str) -> list[dict]:
@@ -244,6 +368,8 @@ def get_goals(type_: str, ref_date: str) -> list[dict]:
             "completed": bool(r["completed"]),
             "start_day": r["start_day"] if r["start_day"] is not None else 0,
             "end_day":   r["end_day"] if r["end_day"] is not None else 0,
+            "row":       r["row"] if "row" in r.keys() and r["row"] is not None else 0,
+            "color":     r["color"] if "color" in r.keys() and r["color"] is not None else "",
         }
         for r in rows
     ]
@@ -256,8 +382,8 @@ def replace_goals(type_: str, ref_date: str, goals: list[dict]):
         )
         for g in goals:
             conn.execute(
-                "INSERT OR REPLACE INTO period_goals(id,type,ref_date,title,completed,start_day,end_day) "
-                "VALUES(?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO period_goals(id,type,ref_date,title,completed,start_day,end_day,row,color) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     g["id"],
                     type_,
@@ -266,6 +392,8 @@ def replace_goals(type_: str, ref_date: str, goals: list[dict]):
                     1 if g.get("completed") else 0,
                     int(g.get("start_day", 0) or 0),
                     int(g.get("end_day", 0) or 0),
+                    int(g.get("row", 0) or 0),
+                    g.get("color") or "",
                 ),
             )
         conn.commit()

@@ -18,7 +18,7 @@
     <button data-view="week">周</button>
     <button data-view="month">月</button>
   </div>
-  <button class="btn-settings" id="btnSettings">字体</button>
+  <button class="btn-settings" id="btnSettings">设置</button>
   <button class="btn-primary" id="btnAdd">＋</button>
 </header>
 
@@ -32,6 +32,20 @@
       <option value="weekly">每周重复</option>
       <option value="monthly">每月重复</option>
     </select>
+    <div class="modal-weekdays hidden" id="fWeekdays">
+      <label><input type="checkbox" value="0">&#21608;&#19968;</label>
+      <label><input type="checkbox" value="1">&#21608;&#20108;</label>
+      <label><input type="checkbox" value="2">&#21608;&#19977;</label>
+      <label><input type="checkbox" value="3">&#21608;&#22235;</label>
+      <label><input type="checkbox" value="4">&#21608;&#20116;</label>
+      <label><input type="checkbox" value="5">&#21608;&#20845;</label>
+      <label><input type="checkbox" value="6">&#21608;&#26085;</label>
+    </div>
+    <div class="modal-subtasks" id="fSubtasks">
+      <div class="modal-subtasks-title">&#23376;&#20219;&#21153;</div>
+      <div class="modal-subtasks-list" id="fSubtaskList"></div>
+      <input type="text" id="fSubtaskInput" placeholder="&#36755;&#20837;&#23376;&#20219;&#21153;&#65292;&#22238;&#36710;&#28155;&#21152;" autocomplete="off">
+    </div>
     <div class="modal-actions">
       <button class="btn-delete hidden" id="btnDelete">删除</button>
       <button class="btn-delete hidden" id="btnDeleteSeries">删除整个系列</button>

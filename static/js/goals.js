@@ -1,302 +1,397 @@
 import { S, loadGoals, saveGoals } from './state.js';
+import { addDays, dkey, weekMon } from './utils.js';
 
-/**
- * 周/月目标区域。week → 可拖拽跨天时间条；month → 原 chip 列表。
- * loadGoals 失败时静默忽略，渲染始终执行。
- */
-export async function renderGoals(type, refDate, containerEl) {
-  try {
-    await loadGoals(type, refDate);
-  } catch {
-    // API 不可用时忽略，用空数组渲染
+const COLORS = ['#e53935', '#1e88e5', '#43a047', '#8e24aa', '#fb8c00', '#00897b', '#5e35b1', '#6d4c41'];
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const gridCol = (s, e) => String(s + 2) + ' / ' + String(e + 3);
+
+function randomColor() {
+  return COLORS[Math.floor(Math.random() * COLORS.length)];
+}
+function colorFor(g) {
+  if (!g.color) g.color = randomColor();
+  return g.color;
+}
+async function persistMissingColors(type, refDate) {
+  const cacheKey = type + '|' + refDate;
+  const goals = S.goals[cacheKey] || [];
+  let changed = false;
+  goals.forEach(g => {
+    if (!g.color) {
+      g.color = randomColor();
+      changed = true;
+    }
+  });
+  if (changed) {
+    try { await saveGoals(type, refDate); } catch {}
   }
+}
+function tint(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return 'rgba(' + r + ',' + g + ',' + b + ',0.14)';
+}
+function monthKeyOf(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
+}
+function parseDate(key) {
+  const parts = key.split('-').map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+function monthGridStart(monthKey) {
+  const first = parseDate(monthKey);
+  let offset = first.getDay() - 1;
+  if (offset < 0) offset = 6;
+  return addDays(first, -offset);
+}
+function weekIndexInMonth(monthKey, mondayDate) {
+  const start = monthGridStart(monthKey);
+  return Math.floor((weekMon(mondayDate) - start) / (7 * 86400000));
+}
+function monthWeekCount(monthKey) {
+  const first = parseDate(monthKey);
+  let offset = first.getDay() - 1;
+  if (offset < 0) offset = 6;
+  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return clamp(Math.ceil((offset + days) / 7), 4, 6);
+}
+
+export async function renderGoals(type, refDate, containerEl) {
+  try { await loadGoals(type, refDate); } catch {}
+  await persistMissingColors(type, refDate);
   if (type === 'week') {
-    _renderTimeline(refDate, containerEl);
+    const mon = parseDate(refDate);
+    const sun = addDays(mon, 6);
+    const monthRefs = [monthKeyOf(mon)];
+    if (monthKeyOf(sun) !== monthRefs[0]) monthRefs.push(monthKeyOf(sun));
+    await Promise.all(monthRefs.map(k => loadGoals('month', k).catch(() => {})));
+    await Promise.all(monthRefs.map(k => persistMissingColors('month', k)));
+    _renderWeekStack(refDate, monthRefs, containerEl);
   } else {
-    _render(type, refDate, containerEl);
+    _renderMonthTimeline(refDate, containerEl);
   }
 }
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const gridCol = (s, e) => `${s + 2} / ${e + 3}`;
+function _applyBarColor(bar, g) {
+  const c = colorFor(g);
+  bar.style.borderLeftColor = c;
+  bar.style.borderColor = c;
+  bar.style.background = tint(c);
+  bar.style.color = c;
+}
 
-// ─────────────────── 周目标：可拖拽跨天时间条 ───────────────────
-
-function _renderTimeline(refDate, containerEl) {
-  const cacheKey = `week|${refDate}`;
-  const goals    = S.goals[cacheKey] || [];
-
-  containerEl.className = 'goals-timeline';
+function _renderWeekStack(refDate, monthRefs, containerEl) {
+  containerEl.className = 'goals-stack';
   containerEl.innerHTML = '';
-  // 稳态行数 = 目标数（至少1），不再为添加按钮单独占行
-  containerEl.style.gridTemplateRows = `repeat(${Math.max(goals.length, 1)}, 22px)`;
+  containerEl.style.gridTemplateRows = '';
+  const monthStrip = document.createElement('div');
+  monthStrip.className = 'month-week-strip';
+  _renderMonthStrip(refDate, monthRefs, monthStrip);
+  const weekTl = document.createElement('div');
+  weekTl.className = 'week-goals-timeline';
+  _renderWeekTimeline(refDate, weekTl);
+  containerEl.append(monthStrip, weekTl);
+}
 
-  // 左侧 gutter：仅 ＋ 图标按钮（去掉"本周目标"文字），跨全部行，不占额外高度
+function _renderMonthStrip(weekRefDate, monthRefs, el) {
+  const weekDate = parseDate(weekRefDate);
+  const active = [];
+  monthRefs.forEach(monthRef => {
+    const idx = weekIndexInMonth(monthRef, weekDate);
+    if (idx < 0 || idx > 5) return;
+    const goals = S.goals['month|' + monthRef] || [];
+    goals.forEach(g => {
+      const maxWeek = monthWeekCount(monthRef) - 1;
+      const s = clamp(Number(g.start_day || 0), 0, maxWeek);
+      const e = clamp(Number(g.end_day == null ? s : g.end_day), s, maxWeek);
+      if (s <= idx && idx <= e) active.push(g);
+    });
+  });
+  el.style.gridTemplateRows = 'repeat(' + Math.max(active.length, 1) + ', 20px)';
+  const label = document.createElement('div');
+  label.className = 'goals-strip-label';
+  label.textContent = '\u6708';
+  el.appendChild(label);
+  active.forEach((g, i) => {
+    const bar = document.createElement('div');
+    bar.className = 'goal-bar month-active-bar' + (g.completed ? ' done' : '');
+    bar.style.gridColumn = '2 / -1';
+    bar.style.gridRow = String(i + 1);
+    bar.textContent = g.title;
+    _applyBarColor(bar, g);
+    el.appendChild(bar);
+  });
+}
+
+function _renderWeekTimeline(refDate, el) {
+  const cacheKey = 'week|' + refDate;
+  const goals = S.goals[cacheKey] || [];
+  el.innerHTML = '';
+  el.style.gridTemplateRows = 'repeat(3, 22px)';
   const gutter = document.createElement('div');
   gutter.className = 'goals-tl-gutter';
   const addBtn = document.createElement('button');
-  addBtn.className   = 'goals-tl-add';
-  addBtn.textContent = '＋';
-  addBtn.title = '添加目标';
-  addBtn.addEventListener('click', () => _showTlAddInput(refDate, containerEl, goals.length));
+  addBtn.className = 'goals-tl-add';
+  addBtn.textContent = '+';
+  addBtn.title = '\u6dfb\u52a0\u5468\u4efb\u52a1';
+  addBtn.addEventListener('click', () => _showWeekAddInput(refDate, el));
   gutter.appendChild(addBtn);
-  containerEl.appendChild(gutter);
-
-  goals.forEach((g, i) => {
-    if (g.start_day == null) g.start_day = 0;
-    if (g.end_day == null || g.end_day < g.start_day) g.end_day = g.start_day;
-
-    const bar = document.createElement('div');
-    bar.className = `goal-bar${g.completed ? ' done' : ''}`;
+  el.appendChild(gutter);
+  goals.forEach(g => {
+    g.start_day = clamp(Number(g.start_day || 0), 0, 6);
+    g.end_day = clamp(Number(g.end_day == null ? g.start_day : g.end_day), g.start_day, 6);
+    g.row = clamp(Number(g.row || 0), 0, 2);
+    const bar = _makeBar(g, 'week', refDate, el);
     bar.style.gridColumn = gridCol(g.start_day, g.end_day);
-    bar.style.gridRow    = `${i + 1}`;
-    bar.title = g.title;
-
-    const titleSpan = document.createElement('span');
-    titleSpan.textContent = g.title;
-    bar.appendChild(titleSpan);
-
-    const hL = document.createElement('div');
-    hL.className = 'gb-handle left';
-    const hR = document.createElement('div');
-    hR.className = 'gb-handle right';
-
-    const del = document.createElement('span');
-    del.className   = 'gb-del';
-    del.textContent = '×';
-    del.addEventListener('mousedown', e => e.stopPropagation());
-    del.addEventListener('click', async e => {
-      e.stopPropagation();
-      S.goals[cacheKey] = (S.goals[cacheKey] || []).filter(x => x.id !== g.id);
-      try { await saveGoals('week', refDate); } catch { /* 本地仍生效 */ }
-      _renderTimeline(refDate, containerEl);
-    });
-
-    bar.appendChild(hL);
-    bar.appendChild(hR);
-    bar.appendChild(del);
-
-    _bindResize(hL, 'left',  g, refDate, containerEl);
-    _bindResize(hR, 'right', g, refDate, containerEl);
-    _bindMoveOrToggle(bar, g, refDate, containerEl);
-
-    containerEl.appendChild(bar);
+    bar.style.gridRow = String(g.row + 1);
+    _bindWeekBar(bar, g, refDate, el);
+    el.appendChild(bar);
   });
 }
 
-/** 拖左/右手柄改变 start_day / end_day */
-function _bindResize(handleEl, side, g, refDate, containerEl) {
-  handleEl.addEventListener('mousedown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault();
+function _makeBar(g, type, refDate, containerEl) {
+  const bar = document.createElement('div');
+  bar.className = 'goal-bar' + (g.completed ? ' done' : '');
+  bar.title = g.title;
+  _applyBarColor(bar, g);
+  const titleSpan = document.createElement('span');
+  titleSpan.textContent = g.title;
+  const hL = document.createElement('div');
+  hL.className = 'gb-handle left';
+  const hR = document.createElement('div');
+  hR.className = 'gb-handle right';
+  const del = document.createElement('span');
+  del.className = 'gb-del';
+  del.textContent = 'x';
+  del.addEventListener('mousedown', e => e.stopPropagation());
+  del.addEventListener('click', async e => {
     e.stopPropagation();
-
-    const rect = containerEl.getBoundingClientRect();
-    const dayW = (rect.width - 44) / 7;
-    const bar  = handleEl.parentElement;
-
-    const onMove = evt => {
-      const relX = evt.clientX - rect.left - 44;
-      const day  = clamp(Math.floor(relX / dayW), 0, 6);
-      if (side === 'left')  g.start_day = clamp(day, 0, g.end_day);
-      else                  g.end_day   = clamp(day, g.start_day, 6);
-      bar.style.gridColumn = gridCol(g.start_day, g.end_day);
-    };
-    const onUp = async () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      try { await saveGoals('week', refDate); } catch { /* 本地仍生效 */ }
-      _renderTimeline(refDate, containerEl);
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    const cacheKey = type + '|' + refDate;
+    S.goals[cacheKey] = (S.goals[cacheKey] || []).filter(x => x.id !== g.id);
+    try { await saveGoals(type, refDate); } catch {}
+    if (type === 'week') _renderWeekTimeline(refDate, containerEl);
+    else _renderMonthTimeline(refDate, containerEl);
   });
+  bar.append(titleSpan, hL, hR, del);
+  return bar;
 }
 
-/** 拖条体 = 整体平移；未拖动 = 切换完成 */
-function _bindMoveOrToggle(bar, g, refDate, containerEl) {
+function _bindWeekBar(bar, g, refDate, el) {
+  _bindWeekResize(bar.querySelector('.left'), 'left', g, refDate, el);
+  _bindWeekResize(bar.querySelector('.right'), 'right', g, refDate, el);
   bar.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     if (e.target.classList.contains('gb-handle') || e.target.classList.contains('gb-del')) return;
     e.preventDefault();
-
-    const rect   = containerEl.getBoundingClientRect();
-    const dayW   = (rect.width - 44) / 7;
+    const rect = el.getBoundingClientRect();
+    const dayW = (rect.width - 44) / 7;
+    const rowH = 22;
     const startX = e.clientX;
-    const origS  = g.start_day;
-    const origE  = g.end_day;
-    const len    = origE - origS;
-    let   moved  = false;
-
+    const startY = e.clientY;
+    const origS = g.start_day;
+    const origE = g.end_day;
+    const origRow = g.row;
+    const len = origE - origS;
+    let moved = false;
     const onMove = evt => {
-      const delta = Math.round((evt.clientX - startX) / dayW);
-      if (delta === 0 && !moved) return;
-      moved = true;
-      const ns = clamp(origS + delta, 0, 6 - len);
+      const dx = Math.round((evt.clientX - startX) / dayW);
+      const dy = Math.round((evt.clientY - startY) / rowH);
+      if (dx || dy) moved = true;
+      const ns = clamp(origS + dx, 0, 6 - len);
       g.start_day = ns;
-      g.end_day   = ns + len;
+      g.end_day = ns + len;
+      g.row = clamp(origRow + dy, 0, 2);
       bar.style.gridColumn = gridCol(g.start_day, g.end_day);
+      bar.style.gridRow = String(g.row + 1);
     };
     const onUp = async () => {
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
-      if (!moved) {
-        g.completed = !g.completed;
-      }
-      try { await saveGoals('week', refDate); } catch { /* 本地仍生效 */ }
-      _renderTimeline(refDate, containerEl);
+      if (!moved) g.completed = !g.completed;
+      try { await saveGoals('week', refDate); } catch {}
+      _renderWeekTimeline(refDate, el);
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   });
 }
 
-function _showTlAddInput(refDate, containerEl, goalsLen) {
-  // 临时多一行放输入框（跨日列），输入完成后 _renderTimeline 收回
-  const tmpRows = Math.max(goalsLen, 1) + 1;
-  containerEl.style.gridTemplateRows = `repeat(${tmpRows}, 22px)`;
+function _bindWeekResize(handle, side, g, refDate, el) {
+  handle.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = el.getBoundingClientRect();
+    const dayW = (rect.width - 44) / 7;
+    const bar = handle.parentElement;
+    const onMove = evt => {
+      const day = clamp(Math.floor((evt.clientX - rect.left - 44) / dayW), 0, 6);
+      if (side === 'left') g.start_day = clamp(day, 0, g.end_day);
+      else g.end_day = clamp(day, g.start_day, 6);
+      bar.style.gridColumn = gridCol(g.start_day, g.end_day);
+    };
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      try { await saveGoals('week', refDate); } catch {}
+      _renderWeekTimeline(refDate, el);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+}
 
+function _showWeekAddInput(refDate, el) {
   const inp = document.createElement('input');
-  inp.className   = 'goals-tl-input';
-  inp.placeholder = '输入目标，回车添加';
-  inp.type        = 'text';
+  inp.className = 'goals-tl-input';
+  inp.placeholder = '\u8f93\u5165\u5468\u4efb\u52a1';
   inp.style.gridColumn = '2 / -1';
-  inp.style.gridRow    = `${tmpRows}`;
-  containerEl.appendChild(inp);
+  inp.style.gridRow = '3';
+  el.appendChild(inp);
   inp.focus();
-
   let finished = false;
   const finish = async () => {
     if (finished) return;
     finished = true;
     const title = inp.value.trim();
     inp.remove();
-    if (!title) {
-      containerEl.style.gridTemplateRows = `repeat(${Math.max(goalsLen, 1)}, 22px)`;
-      return;
-    }
-
-    const cacheKey = `week|${refDate}`;
+    if (!title) return;
+    const cacheKey = 'week|' + refDate;
     if (!S.goals[cacheKey]) S.goals[cacheKey] = [];
-    S.goals[cacheKey].push({
-      id:        Date.now().toString(36),
-      title,
-      completed: false,
-      start_day: 0,
-      end_day:   0,
-    });
-    try { await saveGoals('week', refDate); } catch { /* 本地仍生效 */ }
-    _renderTimeline(refDate, containerEl);
+    S.goals[cacheKey].push({ id: Date.now().toString(36), title, completed: false, start_day: 0, end_day: 0, row: 0, color: randomColor() });
+    try { await saveGoals('week', refDate); } catch {}
+    _renderWeekTimeline(refDate, el);
   };
-
-  inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter')  finish();
-    if (e.key === 'Escape') { inp.value = ''; finish(); }
-  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(); if (e.key === 'Escape') { inp.value = ''; finish(); } });
   inp.addEventListener('blur', finish);
 }
 
-// ─────────────────── 月目标：原 chip 列表（保留不变） ───────────────────
-
-function _render(type, refDate, containerEl) {
-  const cacheKey = `${type}|${refDate}`;
-  const goals    = S.goals[cacheKey] || [];
-  const label    = type === 'week' ? '本周目标' : '本月目标';
-
-  containerEl.className = 'goals-section';
-  containerEl.style.gridTemplateRows = '';
-  containerEl.innerHTML = '';
-
-  const lbl = document.createElement('span');
-  lbl.className   = 'goals-label';
-  lbl.textContent = label;
-  containerEl.appendChild(lbl);
-
-  goals.forEach(g => {
-    containerEl.appendChild(_makeChip(g, type, refDate, containerEl));
-  });
-
+function _renderMonthTimeline(refDate, el) {
+  const cacheKey = 'month|' + refDate;
+  const goals = S.goals[cacheKey] || [];
+  const weeks = monthWeekCount(refDate);
+  const maxWeek = weeks - 1;
+  el.className = 'month-goals-timeline';
+  el.innerHTML = '';
+  el.dataset.weeks = String(weeks);
+  el.style.gridTemplateRows = 'repeat(' + weeks + ', minmax(70px, 1fr))';
+  for (let i = 0; i < weeks; i++) {
+    const label = document.createElement('div');
+    label.className = 'month-week-label';
+    label.style.gridColumn = '1';
+    label.style.gridRow = String(i + 1);
+    label.textContent = '\u7b2c' + String(i + 1) + '\u5468';
+    el.appendChild(label);
+  }
   const addBtn = document.createElement('button');
-  addBtn.className   = 'goals-add-btn';
-  addBtn.textContent = '+ 添加目标';
-  addBtn.addEventListener('click', () => _showAddInput(type, refDate, containerEl, addBtn));
-  containerEl.appendChild(addBtn);
+  addBtn.className = 'goals-tl-add month-goals-add';
+  addBtn.textContent = '+';
+  addBtn.title = '\u6dfb\u52a0\u6708\u4efb\u52a1';
+  addBtn.style.gridColumn = '1';
+  addBtn.style.gridRow = '1';
+  addBtn.addEventListener('click', () => _showMonthAddInput(refDate, el));
+  el.appendChild(addBtn);
+  goals.forEach(g => {
+    g.start_day = clamp(Number(g.start_day || 0), 0, maxWeek);
+    g.end_day = clamp(Number(g.end_day == null ? g.start_day : g.end_day), g.start_day, maxWeek);
+    g.row = clamp(Number(g.row || 0), 0, 1);
+    const bar = _makeBar(g, 'month', refDate, el);
+    bar.classList.add('month-goal-bar');
+    bar.style.gridColumn = String(g.row + 2);
+    bar.style.gridRow = String(g.start_day + 1) + ' / ' + String(g.end_day + 2);
+    _bindMonthBar(bar, g, refDate, el, weeks);
+    el.appendChild(bar);
+  });
 }
 
-function _makeChip(g, type, refDate, containerEl) {
-  const chip = document.createElement('span');
-  chip.className = `goal-chip${g.completed ? ' done' : ''}`;
-
-  const dot = document.createElement('span');
-  dot.className = 'gc-dot';
-
-  const txt = document.createElement('span');
-  txt.textContent = g.title;
-  txt.style.cursor = 'default';
-
-  const del = document.createElement('span');
-  del.className   = 'gc-del';
-  del.textContent = '×';
-
-  chip.appendChild(dot);
-  chip.appendChild(txt);
-  chip.appendChild(del);
-
-  chip.addEventListener('click', async e => {
-    if (e.target === del) return;
-    const cacheKey = `${type}|${refDate}`;
-    const goal = (S.goals[cacheKey] || []).find(x => x.id === g.id);
-    if (goal) {
-      goal.completed = !goal.completed;
-      try { await saveGoals(type, refDate); } catch { /* 本地仍生效 */ }
-      _render(type, refDate, containerEl);
-    }
+function _bindMonthBar(bar, g, refDate, el, weeks = monthWeekCount(refDate)) {
+  _bindMonthResize(bar.querySelector('.left'), 'top', g, refDate, el, weeks);
+  _bindMonthResize(bar.querySelector('.right'), 'bottom', g, refDate, el, weeks);
+  bar.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    if (e.target.classList.contains('gb-handle') || e.target.classList.contains('gb-del')) return;
+    e.preventDefault();
+    const rect = el.getBoundingClientRect();
+    const colW = (rect.width - 58) / 2;
+    const rowH = rect.height / weeks;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origS = g.start_day;
+    const origE = g.end_day;
+    const origLane = g.row;
+    const len = origE - origS;
+    let moved = false;
+    const onMove = evt => {
+      const dy = Math.round((evt.clientY - startY) / rowH);
+      const dx = Math.round((evt.clientX - startX) / colW);
+      if (dx || dy) moved = true;
+      const ns = clamp(origS + dy, 0, weeks - 1 - len);
+      g.start_day = ns;
+      g.end_day = ns + len;
+      g.row = clamp(origLane + dx, 0, 1);
+      bar.style.gridColumn = String(g.row + 2);
+      bar.style.gridRow = String(g.start_day + 1) + ' / ' + String(g.end_day + 2);
+    };
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (!moved) g.completed = !g.completed;
+      try { await saveGoals('month', refDate); } catch {}
+      _renderMonthTimeline(refDate, el);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
   });
+}
 
-  del.addEventListener('click', async e => {
+function _bindMonthResize(handle, side, g, refDate, el, weeks = monthWeekCount(refDate)) {
+  handle.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
     e.stopPropagation();
-    const cacheKey = `${type}|${refDate}`;
-    S.goals[cacheKey] = (S.goals[cacheKey] || []).filter(x => x.id !== g.id);
-    try { await saveGoals(type, refDate); } catch { /* 本地仍生效 */ }
-    _render(type, refDate, containerEl);
+    const rect = el.getBoundingClientRect();
+    const rowH = rect.height / weeks;
+    const bar = handle.parentElement;
+    const onMove = evt => {
+      const row = clamp(Math.floor((evt.clientY - rect.top) / rowH), 0, weeks - 1);
+      if (side === 'top') g.start_day = clamp(row, 0, g.end_day);
+      else g.end_day = clamp(row, g.start_day, weeks - 1);
+      bar.style.gridRow = String(g.start_day + 1) + ' / ' + String(g.end_day + 2);
+    };
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      try { await saveGoals('month', refDate); } catch {}
+      _renderMonthTimeline(refDate, el);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
   });
-
-  return chip;
 }
 
-function _showAddInput(type, refDate, containerEl, addBtn) {
-  addBtn.style.display = 'none';
-
+function _showMonthAddInput(refDate, el) {
   const inp = document.createElement('input');
-  inp.className   = 'goals-input';
-  inp.placeholder = '输入目标，回车添加';
-  inp.type        = 'text';
-  containerEl.appendChild(inp);
+  inp.className = 'goals-tl-input';
+  inp.placeholder = '\u8f93\u5165\u6708\u4efb\u52a1';
+  inp.style.gridColumn = '2 / -1';
+  inp.style.gridRow = String(monthWeekCount(refDate));
+  el.appendChild(inp);
   inp.focus();
-
   let finished = false;
   const finish = async () => {
     if (finished) return;
     finished = true;
     const title = inp.value.trim();
     inp.remove();
-    addBtn.style.display = '';
     if (!title) return;
-
-    const cacheKey = `${type}|${refDate}`;
+    const cacheKey = 'month|' + refDate;
     if (!S.goals[cacheKey]) S.goals[cacheKey] = [];
-    S.goals[cacheKey].push({
-      id:        Date.now().toString(36),
-      title,
-      completed: false,
-    });
-    try { await saveGoals(type, refDate); } catch { /* 本地仍生效 */ }
-    _render(type, refDate, containerEl);
+    S.goals[cacheKey].push({ id: Date.now().toString(36), title, completed: false, start_day: 0, end_day: Math.min(1, monthWeekCount(refDate) - 1), row: 0, color: randomColor() });
+    try { await saveGoals('month', refDate); } catch {}
+    _renderMonthTimeline(refDate, el);
   };
-
-  inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter')  finish();
-    if (e.key === 'Escape') { inp.value = ''; finish(); }
-  });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') finish(); if (e.key === 'Escape') { inp.value = ''; finish(); } });
   inp.addEventListener('blur', finish);
 }

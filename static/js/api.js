@@ -49,6 +49,23 @@ export async function putNote(date, data) {
 }
 
 /** 获取周/月目标 */
+
+/** Get week/month summary */
+export async function getPeriodSummary(type, refDate) {
+  const r = await fetch('/api/period-summary/' + type + '/' + refDate);
+  return r.json();
+}
+
+/** Save week/month summary */
+export async function putPeriodSummary(type, refDate, summary) {
+  await fetch('/api/period-summary/' + type + '/' + refDate, {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ summary }),
+  });
+}
+
+/** Get week/month goals */
 export async function getGoals(type, refDate) {
   const r = await fetch(`/api/goals?type=${type}&ref_date=${refDate}`);
   return r.json();
@@ -97,4 +114,29 @@ export async function putSettings(data) {
     headers: { 'Content-Type': 'application/json' },
     body:    JSON.stringify(data),
   });
+}
+
+/** 获取当前数据库保存位置 */
+export async function getDatabasePath() {
+  const r = await fetch('/api/database-path');
+  if (!r.ok) throw new Error('读取数据库路径失败');
+  return r.json();
+}
+
+/** 切换数据库保存文件夹 */
+export async function putDatabasePath(directory) {
+  const r = await fetch('/api/database-path', {
+    method:  'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ directory }),
+  });
+  if (!r.ok) {
+    let msg = '切换数据库路径失败';
+    try {
+      const body = await r.json();
+      msg = body.detail || msg;
+    } catch {}
+    throw new Error(msg);
+  }
+  return r.json();
 }

@@ -2,7 +2,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 
 import database as db
@@ -52,7 +52,8 @@ async def put_day_events(date: str, request: Request):
 async def post_series(request: Request):
     b = await request.json()
     return db.create_series(
-        b["series_id"], b["title"], b["ps"], b["pe"], b["repeat"], b["from"]
+        b["series_id"], b["title"], b["ps"], b["pe"], b["repeat"], b["from"],
+        b.get("repeat_days") or [], b.get("subtasks") or [],
     )
 
 
@@ -77,6 +78,22 @@ async def put_note(date: str, request: Request):
 
 
 # ── Period goals ──────────────────────────────────────────────────────────────
+
+
+@app.get("/api/period-summary/{type}/{ref_date}")
+async def get_period_summary(type: str, ref_date: str):
+    if type not in {"week", "month"}:
+        raise HTTPException(status_code=400, detail="invalid summary type")
+    return db.get_period_summary(type, ref_date)
+
+
+@app.put("/api/period-summary/{type}/{ref_date}")
+async def put_period_summary(type: str, ref_date: str, request: Request):
+    if type not in {"week", "month"}:
+        raise HTTPException(status_code=400, detail="invalid summary type")
+    body = await request.json()
+    db.put_period_summary(type, ref_date, body.get("summary", ""))
+    return {"ok": True}
 
 @app.get("/api/goals")
 async def get_goals(type: str, ref_date: str):
@@ -133,6 +150,27 @@ async def put_settings(request: Request):
     if "start_hour" in body:
         db.put_setting("start_hour", str(int(body["start_hour"])))
     return {"ok": True}
+
+
+# ── Database location ─────────────────────────────────────────────────────────
+
+@app.get("/api/database-path")
+async def get_database_path():
+    path = db.get_db_path()
+    return {"path": str(path), "directory": str(path.parent)}
+
+
+@app.put("/api/database-path")
+async def put_database_path(request: Request):
+    body = await request.json()
+    directory = (body.get("directory") or "").strip()
+    if not directory:
+        raise HTTPException(status_code=400, detail="缺少数据库保存文件夹")
+    try:
+        path = db.set_database_dir(directory)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "path": str(path), "directory": str(path.parent)}
 
 
 # ── Static files（放在 API 之后，避免路由冲突）────────────────────────────────

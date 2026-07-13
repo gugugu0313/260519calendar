@@ -11,11 +11,124 @@ function getY(e, colEl) {
   return e.clientY - colEl.getBoundingClientRect().top;
 }
 
+async function toggleSubtask(id, key, subtaskId) {
+  const ev = (S.data[key] || []).find(e => e.id === id);
+  if (!ev?.subtasks) return;
+  const item = ev.subtasks.find(x => x.id === subtaskId);
+  if (!item) return;
+  item.completed = !item.completed;
+  await saveDay(key);
+  if (_onRender) await _onRender();
+}
+
+function clampMinute(v) {
+  return Math.max(0, Math.min(1439, v));
+}
+
+function snapDelta(v) {
+  return Math.round(v / 15) * 15;
+}
+
+function ensureEventCoversSubtask(ev, item) {
+  if (!item?.ps || !item?.pe) return;
+  const s = toMin(item.ps);
+  const e = toMin(item.pe);
+  if (!ev.as) ev.as = ev.ps;
+  if (!ev.ae) ev.ae = ev.pe;
+  if (s < toMin(ev.as)) ev.as = toTime(s);
+  if (e > toMin(ev.ae)) ev.ae = toTime(e);
+  if (toMin(ev.ae) <= toMin(ev.as)) ev.ae = toTime(toMin(ev.as) + 15);
+}
+
+function positionSubtaskRow(row, item, evStart, evEnd, listH) {
+  const evDur = Math.max(evEnd - evStart, 15);
+  const itemStart = Math.max(toMin(item.ps), evStart);
+  const itemEnd = Math.min(toMin(item.pe), evEnd);
+  row.style.top = (listH * (itemStart - evStart) / evDur) + 'px';
+  row.style.height = Math.max(18, listH * (itemEnd - itemStart) / evDur - 2) + 'px';
+}
+
+function bindSubtaskMove(row, id, key, subtaskId, colEl) {
+  row.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    if (e.target.classList.contains('ev-subtask-resize')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ev = (S.data[key] || []).find(e2 => e2.id === id);
+    const item = ev?.subtasks?.find(x => x.id === subtaskId);
+    if (!ev || !item?.ps || !item?.pe) return;
+    const startY = e.clientY;
+    const origTop = parseFloat(row.style.top) || 0;
+    const origS = toMin(item.ps);
+    const origE = toMin(item.pe);
+    const dur = Math.max(origE - origS, 15);
+    let moved = false;
+    const onMove = evt => {
+      const delta = snapDelta(evt.clientY - startY);
+      if (delta) moved = true;
+      const ns = clampMinute(Math.min(origS + delta, 1439 - dur));
+      item.ps = toTime(ns);
+      item.pe = toTime(ns + dur);
+      row.style.top = (origTop + delta) + 'px';
+      row.dataset.dragged = moved ? '1' : '';
+    };
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (!moved) return;
+      ensureEventCoversSubtask(ev, item);
+      await saveDay(key);
+      if (_onRender) await _onRender();
+      setTimeout(() => { row.dataset.dragged = ''; }, 0);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+}
+
+function bindSubtaskResize(handle, side, id, key, subtaskId, colEl) {
+  handle.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ev = (S.data[key] || []).find(e2 => e2.id === id);
+    const item = ev?.subtasks?.find(x => x.id === subtaskId);
+    if (!ev || !item?.ps || !item?.pe) return;
+    const off = viewStartMin();
+    const startY = e.clientY;
+    const origTop = parseFloat(handle.parentElement.style.top) || 0;
+    const origH = parseFloat(handle.parentElement.style.height) || 18;
+    const onMove = evt => {
+      const minute = clampMinute(snap(getY(evt, colEl)) + off);
+      const delta = snapDelta(evt.clientY - startY);
+      if (side === 'top') {
+        item.ps = toTime(Math.min(minute, toMin(item.pe) - 15));
+        const newH = Math.max(18, origH - delta);
+        handle.parentElement.style.top = (origTop + origH - newH) + 'px';
+        handle.parentElement.style.height = newH + 'px';
+      } else {
+        item.pe = toTime(Math.max(minute, toMin(item.ps) + 15));
+        handle.parentElement.style.height = Math.max(18, origH + delta) + 'px';
+      }
+      handle.parentElement.dataset.dragged = '1';
+    };
+    const onUp = async () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      ensureEventCoversSubtask(ev, item);
+      await saveDay(key);
+      if (_onRender) await _onRender();
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+}
+
 // ── 通用事件块工厂 ────────────────────────────────────────────────────────────
 
 export function mkBlock(cls, topPx, hPx, title, timeStr, id, topField, botField, colEl, key) {
   const el = document.createElement('div');
-  el.className   = cls;
+  el.className   = `${cls}${hPx <= 30 ? ' ev-compact' : ''}`;
   el.style.top   = `${topPx}px`;
   el.style.height = `${Math.max(hPx, 26)}px`;
   el.dataset.id  = id;
@@ -44,6 +157,47 @@ export function mkBlock(cls, topPx, hPx, title, timeStr, id, topField, botField,
   const statusBtn = document.createElement('button');
   statusBtn.className = 'ev-status-btn';
   const ev0 = (S.data[key] || []).find(e => e.id === id);
+  const subtasks = ev0?.subtasks || [];
+  let subtaskList = null;
+  if (topField === 'as' && subtasks.length > 0 && hPx >= 88) {
+    const evStart = toMin(ev0.as);
+    const evEnd = Math.max(toMin(ev0.ae || ev0.pe), evStart + 15);
+    const listH = Math.max(hPx - 22, 18);
+    subtaskList = document.createElement('div');
+    subtaskList.className = 'ev-subtask-list';
+    subtasks.forEach(item => {
+      if (!item.ps || !item.pe) return;
+      const itemStart = Math.max(toMin(item.ps), evStart);
+      const itemEnd = Math.min(toMin(item.pe), evEnd);
+      if (itemEnd <= itemStart) return;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ev-subtask-item' + (item.completed ? ' done' : '');
+      row.title = item.title;
+      positionSubtaskRow(row, item, evStart, evEnd, listH);
+      bindSubtaskMove(row, id, key, item.id, colEl);
+      row.addEventListener('click', e => {
+        e.stopPropagation();
+        if (row.dataset.dragged) return;
+        toggleSubtask(id, key, item.id);
+      });
+      const topHandle = document.createElement('span');
+      topHandle.className = 'ev-subtask-resize top';
+      const botHandle = document.createElement('span');
+      botHandle.className = 'ev-subtask-resize bottom';
+      bindSubtaskResize(topHandle, 'top', id, key, item.id, colEl);
+      bindSubtaskResize(botHandle, 'bottom', id, key, item.id, colEl);
+      const dot = document.createElement('span');
+      dot.className = 'ev-subtask-dot';
+      dot.textContent = item.completed ? '\u2713' : '';
+      const label = document.createElement('span');
+      label.className = 'ev-subtask-label';
+      label.textContent = item.title;
+      row.append(topHandle, dot, label, botHandle);
+      subtaskList.appendChild(row);
+    });
+    if (!subtaskList.childElementCount) subtaskList = null;
+  }
   if (ev0?.series_id) el.classList.add('ev-repeat');   // 周期实例：右上角 ↻
   if (ev0?.completed) {
     statusBtn.classList.add('checked');
@@ -63,6 +217,7 @@ export function mkBlock(cls, topPx, hPx, title, timeStr, id, topField, botField,
 
   el.appendChild(rhTop);
   el.appendChild(strong);
+  if (subtaskList) el.appendChild(subtaskList);
   el.appendChild(span);
   el.appendChild(statusBtn);
   el.appendChild(rhBot);
@@ -120,6 +275,7 @@ function initDragMove(el, id, key, startField, endField) {
     if (e.target.classList.contains('rh')) return;
     if (e.target === el.querySelector('strong') || el.querySelector('strong').contains(e.target)) return;
     if (e.target.classList.contains('ev-status-btn')) return;
+    if (e.target.closest('.ev-subtask-item')) return;
 
     e.preventDefault();
     e.stopPropagation();

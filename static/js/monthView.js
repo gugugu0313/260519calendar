@@ -18,7 +18,9 @@ export async function renderMonth() {
   let startOffset = firstDay.getDay() - 1;
   if (startOffset < 0) startOffset = 6;
   const gridStart = addDays(firstDay, -startOffset);
-  const gridEnd   = addDays(gridStart, 41);
+  const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+  const weekCount = Math.max(4, Math.min(6, Math.ceil((startOffset + daysInMonth) / 7)));
+  const gridEnd   = addDays(gridStart, weekCount * 7 - 1);
 
   // 月视图只显示每日计划清单（不显示日历事件）
   await loadChecklistRange(dkey(gridStart), dkey(gridEnd));
@@ -27,36 +29,40 @@ export async function renderMonth() {
   const monthKey = `${yr}-${String(mo + 1).padStart(2,'0')}-01`;
 
   let cellsHtml = '';
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < weekCount * 7; i++) {
     const day   = addDays(gridStart, i);
     const key   = dkey(day);
     const items = S.checklist[key] || [];
     const isCur = day.getMonth() === mo;
     const isTod = isSameDay(day, today);
-    const shown = items.slice(0, 3);
-    const more  = items.length - shown.length;
 
     cellsHtml += `
       <div class="month-cell${!isCur ? ' other-month' : ''}${isTod ? ' is-today' : ''}"
            data-key="${key}">
         <div class="day-num">${day.getDate()}</div>
-        ${shown.map(item => `
+        ${items.map(item => `
           <div class="month-checklist-item${item.completed ? ' done' : ''}">
             <span class="mci-dot"></span>
             <span>${escH(item.title)}</span>
           </div>`).join('')}
-        ${more > 0 ? `<div class="month-ev-more">+${more} 更多</div>` : ''}
       </div>`;
   }
 
   const ma = document.getElementById('mainArea');
   ma.innerHTML = `
     <div class="panel">
-      <div id="goalsArea"></div>
-      <div class="month-head-row">
-        ${WD_HEAD.map(d => `<div>${d}</div>`).join('')}
+      <div class="month-layout">
+        <div class="month-goals-pane">
+          <div class="month-goals-head">&#26376;&#20219;&#21153;</div>
+          <div id="goalsArea"></div>
+        </div>
+        <div class="month-calendar-pane">
+          <div class="month-head-row">
+            ${WD_HEAD.map(d => `<div>${d}</div>`).join('')}
+          </div>
+          <div class="month-grid" style="grid-template-rows:repeat(${weekCount}, minmax(70px, 1fr))">${cellsHtml}</div>
+        </div>
       </div>
-      <div class="month-grid">${cellsHtml}</div>
     </div>`;
 
   try {
