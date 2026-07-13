@@ -21,16 +21,25 @@ export async function putDay(date, events) {
 
 /** 创建周期系列（from 当天那条由 putDay 单独存，这里生成之后的实例） */
 export async function createSeries(payload) {
-  await fetch('/api/series', {
+  const r = await fetch('/api/series', {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
     body:    JSON.stringify(payload),
   });
+  if (!r.ok) throw new Error('create series failed');
+  return r.json();
 }
 
 /** 删除整个周期系列 */
 export async function deleteSeries(seriesId) {
-  await fetch(`/api/series/${seriesId}`, { method: 'DELETE' });
+  const r = await fetch(`/api/series/${seriesId}`, { method: 'DELETE' });
+  if (!r.ok) throw new Error('delete series failed');
+}
+
+/** ?????????????? */
+export async function deleteSeriesFrom(seriesId, fromDate) {
+  const r = await fetch(`/api/series/${seriesId}/from/${fromDate}`, { method: 'DELETE' });
+  if (!r.ok) throw new Error('delete future series failed');
 }
 
 /** 获取当日笔记（summary） */

@@ -62,7 +62,13 @@ export async function loadRange(from, to) {
     if (!grouped[ev.date]) grouped[ev.date] = [];
     grouped[ev.date].push(ev);
   }
-  Object.assign(S.data, grouped);
+  const cur = new Date(from + 'T00:00:00');
+  const end = new Date(to + 'T00:00:00');
+  while (cur <= end) {
+    const key = dkey(cur);
+    S.data[key] = grouped[key] || [];
+    cur.setDate(cur.getDate() + 1);
+  }
 }
 
 /** 自动顺延后整天持久化到后端 */

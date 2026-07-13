@@ -63,6 +63,12 @@ async def delete_series(series_id: str):
     return {"ok": True}
 
 
+@app.delete("/api/series/{series_id}/from/{from_date}")
+async def delete_series_from(series_id: str, from_date: str):
+    db.delete_series_from(series_id, from_date)
+    return {"ok": True}
+
+
 # ── Day notes ─────────────────────────────────────────────────────────────────
 
 @app.get("/api/notes/{date}")

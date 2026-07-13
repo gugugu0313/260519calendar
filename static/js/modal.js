@@ -6,15 +6,17 @@ let _onSave = null;
 let _subtasks = [];
 
 const $ = id => document.getElementById(id);
+const on = (id, type, fn) => { const el = $(id); if (el) el.addEventListener(type, fn); };
+const cls = (id, fn) => { const el = $(id); if (el) fn(el.classList); };
 export function initModal(onSave) {
   _onSave = onSave;
 
-  $('fTitle').addEventListener('keydown', e => {
+  on('fTitle', 'keydown', e => {
     if (e.key === 'Enter') saveEvent();
     if (e.key === 'Escape') closeModal();
   });
-  $('fRepeat').addEventListener('change', () => updateRepeatDays());
-  $('fSubtaskInput').addEventListener('keydown', e => {
+  on('fRepeat', 'change', () => updateRepeatDays());
+  on('fSubtaskInput', 'keydown', e => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const title = $('fSubtaskInput').value.trim();
@@ -23,10 +25,11 @@ export function initModal(onSave) {
     _subtasks.push({ id: Date.now().toString(36), title, completed: false });
     renderSubtasks();
   });
-  $('btnDelete').addEventListener('click', deleteEvent);
-  $('btnDeleteSeries').addEventListener('click', deleteSeries);
-  $('btnCancel').addEventListener('click', closeModal);
-  $('modal').addEventListener('click', e => {
+  on('btnDelete', 'click', deleteEvent);
+  on('btnDeleteSeries', 'click', deleteSeries);
+  on('btnDeleteFuture', 'click', deleteFutureSeries);
+  on('btnCancel', 'click', closeModal);
+  on('modal', 'click', e => {
     if (e.target.id === 'modal') closeModal();
   });
 }
@@ -116,8 +119,9 @@ export function openAddWithTime(ps, pe, key) {
   setSelectedWeekdays([defaultWeekday(key)]);
   updateRepeatDays(false);
   setSubtasks([]);
-  $('btnDelete').classList.add('hidden');
-  $('btnDeleteSeries').classList.add('hidden');
+  cls('btnDelete', c => c.add('hidden'));
+  cls('btnDeleteSeries', c => c.add('hidden'));
+  cls('btnDeleteFuture', c => c.add('hidden'));
   $('modal').classList.remove('hidden');
   setTimeout(() => $('fTitle').focus(), 40);
 }
@@ -134,8 +138,9 @@ export function openEdit(id, key) {
   setSelectedWeekdays(ev.repeat_days?.length ? ev.repeat_days : [defaultWeekday(key)]);
   updateRepeatDays(inSeries);
   setSubtasks(ev.subtasks || []);
-  $('btnDelete').classList.remove('hidden');
-  $('btnDeleteSeries').classList.toggle('hidden', !inSeries);
+  cls('btnDelete', c => c.remove('hidden'));
+  cls('btnDeleteSeries', c => c.toggle('hidden', !inSeries));
+  cls('btnDeleteFuture', c => c.toggle('hidden', !inSeries));
   $('modal').classList.remove('hidden');
   setTimeout(() => {
     const inp = $('fTitle');
@@ -226,11 +231,29 @@ async function deleteEvent() {
   if (_onSave) await _onSave();
 }
 
+async function deleteFutureSeries() {
+  const ev = (S.data[S.editKey] || []).find(e => e.id === S.editId);
+  if (!ev?.series_id || !confirm('\u5220\u9664\u4eca\u5929\u53ca\u4ee5\u540e\u7684\u91cd\u590d\u4efb\u52a1\uff1f')) return;
+  try {
+    await api.deleteSeriesFrom(ev.series_id, S.editKey);
+    for (const key of Object.keys(S.data)) {
+      if (key >= S.editKey) S.data[key] = (S.data[key] || []).filter(x => x.series_id !== ev.series_id);
+    }
+  } catch (err) {
+    console.warn('[Calendar] delete future series failed:', err);
+  }
+  closeModal();
+  if (_onSave) await _onSave();
+}
+
 async function deleteSeries() {
   const ev = (S.data[S.editKey] || []).find(e => e.id === S.editId);
   if (!ev?.series_id || !confirm('\u5220\u9664\u6574\u4e2a\u91cd\u590d\u7cfb\u5217\uff1f')) return;
   try {
     await api.deleteSeries(ev.series_id);
+    for (const key of Object.keys(S.data)) {
+      S.data[key] = (S.data[key] || []).filter(x => x.series_id !== ev.series_id);
+    }
   } catch (err) {
     console.warn('[Calendar] delete series failed:', err);
   }

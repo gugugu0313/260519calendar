@@ -298,7 +298,7 @@ def create_series(series_id: str, title: str, ps: str, pe: str,
                 """INSERT OR REPLACE INTO events
                    (id, date, title, planned_start, planned_end, actual_start,
                     actual_end, completed, rrule, series_id, repeat_days, subtasks)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
                 (f"{series_id}_{i}", dt.isoformat(), title, ps, pe, ps, pe,
                  rrule, series_id,
                  json.dumps(repeat_days or [], ensure_ascii=False),
@@ -311,6 +311,15 @@ def create_series(series_id: str, title: str, ps: str, pe: str,
 def delete_series(series_id: str):
     with get_conn() as conn:
         conn.execute("DELETE FROM events WHERE series_id=?", (series_id,))
+        conn.commit()
+
+
+def delete_series_from(series_id: str, from_date: str):
+    with get_conn() as conn:
+        conn.execute(
+            "DELETE FROM events WHERE series_id=? AND date>=?",
+            (series_id, from_date),
+        )
         conn.commit()
 
 
